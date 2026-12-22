@@ -45,6 +45,7 @@ The Hugging Face key is optional for the public embedding model currently used i
 ## Run the Notebook
 
 Open `huggingface-cromadb-with-groq-llm.ipynb` in Jupyter Lab or VS Code and run the cells in order.
+The final cells install Gradio and launch an interactive chat UI for the existing RAG chain.
 
 You can install Jupyter separately if it is not already available:
 
