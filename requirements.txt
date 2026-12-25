@@ -6,8 +6,11 @@ langchain-groq
 langchain-huggingface
 langchain-text-splitters
 chromadb
+faiss-cpu
 sentence-transformers
 pypdf
 python-dotenv
-streamlit
+fastapi
+uvicorn
+python-multipart
 gradio

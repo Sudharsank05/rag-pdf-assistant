@@ -1,155 +1,122 @@
 # RAG-PDF-Assistant
 
-An end-to-end Retrieval-Augmented Generation (RAG) project for asking grounded questions across PDF documents using **Hugging Face embeddings**, **LangChain**, **ChromaDB** / **FAISS**, **Groq**, and an interactive **Gradio** chatbot UI with automatic PDF upload and indexing.
+A recruiter-ready **Document Intelligence Workbench** for asking grounded questions across PDF documents — built with a **FastAPI** backend, a custom **HTML / CSS / JS** three-pane research UI, **Hugging Face embeddings**, dual **ChromaDB / FAISS** vector engines, and **Groq** token streaming.
 
-> Answers are generated strictly from the passages retrieved from the loaded PDF(s) rather than the language model's training data.
+> Answers are strictly grounded in retrieved PDF passages and include **clickable inline citations (`[1]`, `[2]`)** linked to exact source pages and similarity scores.
 
-## Features
+## Highlights
 
-- **Interactive Gradio Chatbot UI** (`huggingface-cromadb-with-groq-llm.ipynb`):
-  - **Auto-indexing on PDF upload** — drop or select PDF(s) from the sidebar uploader or the inline **📎 PDF** button beside the chat box; indexing starts automatically with live status feedback (no manual *Index* button).
-  - **Replace vs. Add session mode** — replacing creates an isolated in-memory Chroma collection so your saved `./chroma_db` index is never overwritten or locked; uncheck to append multiple PDFs.
-  - **Use Default Index** — switch back to the persisted `./chroma_db` index anytime.
-  - **Token streaming** — streams responses from Groq in real time.
-  - **Source citations** — collapsible **Retrieved Sources & Page Numbers** panel showing filenames, 1-indexed page numbers, distance scores, and text snippets.
-  - **Retrieval settings** — adjust `Top-K Chunks`, `Chunk Size`, and `Chunk Overlap` directly in the UI.
-- **Persistent Vector Storage** — ChromaDB (`chroma_db/`) in the main notebook, plus a companion FAISS notebook (`faiss/`).
-- **Grounded LangChain RAG Pipeline** — uses `PyPDFLoader`, `RecursiveCharacterTextSplitter`, `sentence-transformers/all-MiniLM-L6-v2`, and Groq (`openai/gpt-oss-20b`).
+- **Custom Editorial Workbench UI (`frontend/`):** Zero-build HTML5, CSS3, and vanilla ES6 JavaScript featuring warm archival light mode & precision dark mode.
+- **Auto-Indexing PDF Upload:** Drag & drop PDF(s) into the left rail (or click the inline attach icon) to parse, chunk, and embed automatically — no manual *Index* button.
+- **Dual Vector Store Switcher:** Toggle live between **ChromaDB** and **FAISS** in the sidebar with isolated session indexes (so your persisted default indexes on disk are never overwritten).
+- **Click-to-Inspect Citations:** Inline `[1]` badges inside streamed answers open and highlight the exact retrieved passage, 1-indexed page number, and distance/relevance bar in the **Evidence Inspector**.
+- **Live Pipeline Telemetry:** Real-time breakdown of vector retrieval latency, Groq generation latency, total time, active model, and chunking parameters.
+- **Deployment-Ready:** Includes a `Dockerfile` configured for **Hugging Face Spaces (Docker SDK)** on port `7860`, file-size validation (25 MB/PDF), and safe env-based API key handling.
+- **Exploration Notebooks Included:** Keep experimenting in Jupyter with both ChromaDB (+ Gradio UI) and FAISS notebooks.
 
 ## Tech Stack
 
-| Area | Technology |
+| Layer | Technology |
 |---|---|
-| Language | Python 3.10+ |
-| PDF Loading | `PyPDFLoader` (`pypdf`, `langchain-community`) |
-| Text Splitting | `RecursiveCharacterTextSplitter` (`langchain-text-splitters`) |
-| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` (Hugging Face) |
-| Vector Stores | ChromaDB (`chroma_db/`) & FAISS (`faiss/`) |
-| LLM | Groq (`openai/gpt-oss-20b`) via `langchain-groq` |
-| RAG Orchestration | LangChain |
-| Chat UI | Gradio |
-| Environment | Jupyter Notebook, `python-dotenv` |
-
-## Architecture
-
-```text
-Default Sample PDF (pdfs/)  ─┐
-                             ├─► PyPDFLoader ─► Chunking ─► Hugging Face Embeddings
-Uploaded PDF(s) in Gradio  ──┘                              (all-MiniLM-L6-v2)
-                                                                    │
-                                                                    ▼
-                                                        ChromaDB / FAISS Vector Store
-                                                                    │
-                                                          Similarity Search (Top-K)
-                                                                    │
-                                                                    ▼
-                                                    Retrieved Passages + User Question
-                                                                    │
-                                                                    ▼
-                                                        Groq Chat Model (Streaming)
-                                                                    │
-                                                                    ▼
-                                                 Grounded Answer + Source Page Citations
-```
+| Frontend | HTML5, CSS3, Vanilla JS (zero build step) |
+| Backend API | FastAPI, Uvicorn, NDJSON Streaming |
+| PDF Processing | `PyPDFLoader` (`pypdf`), `RecursiveCharacterTextSplitter` |
+| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` (Hugging Face, lazy singleton) |
+| Vector Stores | ChromaDB & FAISS (switchable live) |
+| LLM | Groq (`openai/gpt-oss-20b`, `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) |
+| RAG Framework | LangChain |
+| Deployment | Docker (Hugging Face Spaces compatible) |
 
 ## Project Structure
 
 ```text
 .
-├── huggingface-cromadb-with-groq-llm.ipynb   # Main PDF RAG notebook + Gradio UI
-├── huggingface-faiss-with-groq-llm.ipynb     # Companion PDF RAG notebook using FAISS
-├── pdfs/
-│   └── Design of Everyday Things Book.pdf    # Sample PDF
-├── chroma_db/                                # Generated ChromaDB index (gitignored)
-├── faiss/                                    # Generated FAISS index
+├── backend/
+│   ├── __init__.py
+│   ├── main.py                              # FastAPI routes + static serving
+│   └── rag/
+│       ├── __init__.py
+│       ├── config.py                        # Paths, models, limits, defaults
+│       ├── embeddings.py                    # Cached HuggingFaceEmbeddings loader
+│       ├── loaders.py                       # PDF loading & recursive chunking
+│       ├── vectorstore.py                   # ChromaDB / FAISS session manager
+│       └── chain.py                         # Groq NDJSON streaming + citations
+├── frontend/
+│   ├── index.html                           # Three-pane workbench markup
+│   ├── styles.css                           # Light/dark editorial design system
+│   └── app.js                               # Auto-upload, streaming, citations
+├── huggingface-cromadb-with-groq-llm.ipynb  # ChromaDB + Gradio notebook
+├── huggingface-faiss-with-groq-llm.ipynb    # FAISS notebook
+├── pdfs/                                    # Sample/local PDFs
+├── chroma_db/                               # Persisted ChromaDB index (gitignored)
+├── faiss/                                   # Persisted FAISS index (gitignored)
+├── Dockerfile                               # Ready for HF Spaces / cloud deploy
+├── .env.example
 ├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
 
-## Getting Started
+## Run Locally
 
-### 1. Clone the Repository
+### 1. Clone & Set Up Virtual Environment
 
 ```bash
 git clone https://github.com/Sudharsank05/pdf-retriever-rag.git
 cd pdf-retriever-rag
-```
 
-### 2. Create a Virtual Environment
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-```
-
-### 3. Install Dependencies
-
-```bash
 python -m pip install -r requirements.txt
-python -m pip install jupyter
 ```
 
-If you plan to run the FAISS notebook (`huggingface-faiss-with-groq-llm.ipynb`), also install `faiss-cpu`:
+### 2. Configure API Keys
 
 ```bash
-python -m pip install faiss-cpu
+cp .env.example .env
 ```
 
-### 4. Configure Environment Variables
-
-Create a `.env` file in the project root:
+Edit `.env` and add your Groq API key:
 
 ```dotenv
-GROQ_API_KEY=your_groq_api_key
-HUGGINGFACE_API_KEY=your_huggingface_api_key
+GROQ_API_KEY=your_groq_api_key_here
+HUGGINGFACE_API_KEY=your_huggingface_api_key_here
 ```
 
-`HUGGINGFACE_API_KEY` is optional for the public embedding model (`sentence-transformers/all-MiniLM-L6-v2`). Never commit `.env` or API keys to GitHub.
+`HUGGINGFACE_API_KEY` is optional for the public embedding model (`sentence-transformers/all-MiniLM-L6-v2`).
 
-## Run the Project
-
-Start Jupyter Lab:
+### 3. Launch the Web UI
 
 ```bash
+uvicorn backend.main:app --reload
+```
+
+Open **`http://127.0.0.1:8000`** in your browser.
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Health check and Groq key status |
+| `GET` | `/api/status` | Models, defaults, and ChromaDB/FAISS index status |
+| `POST` | `/api/upload` | Auto-index uploaded PDF(s) (`replace` or `append`) |
+| `POST` | `/api/chat` | NDJSON stream emitting `sources` → `token`* → `done` |
+| `POST` | `/api/reset` | Revert active engine back to its default saved index |
+
+## Deploy Free on Hugging Face Spaces
+
+1. Create a new **Space** on Hugging Face and select **Docker** as the SDK.
+2. Push this repository (excluding `.env` and any private/copyrighted PDFs).
+3. Add `GROQ_API_KEY` under **Space Settings → Variables and secrets**.
+4. Once built, paste your live Space URL into your GitHub repo's **About → Website** field and add a Live Demo badge at the top of this README.
+
+## Run the Notebooks (Optional)
+
+```bash
+python -m pip install jupyter
 python -m jupyter lab
 ```
 
-### Main Notebook (ChromaDB + Gradio UI)
-
-Open `huggingface-cromadb-with-groq-llm.ipynb` and run the cells in order:
-
-1. Install and import dependencies.
-2. Load the sample PDF from `pdfs/` and split it into chunks.
-3. Generate Hugging Face embeddings and persist the vector index in `chroma_db/`.
-4. Connect the Groq LLM and build the grounded LangChain RAG chain.
-5. Run the final cell to launch the interactive Gradio UI.
-
-### Using the Gradio UI
-
-- **Chat immediately** with the default `chroma_db/` index once launched.
-- **Upload any PDF(s)** using the left sidebar uploader or the inline **📎 PDF** button — files are auto-indexed immediately with a live `⏳ Auto-indexing...` status.
-- Toggle **Replace current PDF(s)** to either start a fresh isolated session (default) or append new PDFs to the active session.
-- Click **Use Default Index** to switch back to the saved `chroma_db/` index.
-- Expand **Retrieved Sources & Page Numbers** to inspect the exact passages, page numbers, and distance scores behind each answer.
-- Expand **Retrieval Settings** to tune `Top-K Chunks`, `Chunk Size`, and `Chunk Overlap`.
-
-> If you edit or restart the notebook and re-run the final cell, it automatically closes any previous Gradio server in the same kernel (`gr.close_all()`).
-
-### Companion Notebook (FAISS)
-
-Open `huggingface-faiss-with-groq-llm.ipynb` to run the same PDF → Hugging Face embeddings → Groq RAG workflow using a local FAISS index saved in `faiss/`.
-
-## Security & Notes
-
-- `.env`, `.venv/`, caches, and `chroma_db/` are excluded via `.gitignore`.
-- Consider adding `faiss/` to `.gitignore` if you do not want to commit generated FAISS index files.
-- Do not commit copyrighted PDFs to a public repository.
-
-## Limitations
-
-- Answer quality depends on PDF text extraction quality and chunking parameters.
-- Scanned or image-only PDFs require OCR before indexing.
-- Uploaded PDF sessions use an in-memory Chroma collection and reset when the kernel restarts.
-- Groq inference and initial model downloads require network access.
+- `huggingface-cromadb-with-groq-llm.ipynb` — ChromaDB RAG pipeline with an auto-indexing Gradio chat cell
+- `huggingface-faiss-with-groq-llm.ipynb` — Companion FAISS RAG pipeline
