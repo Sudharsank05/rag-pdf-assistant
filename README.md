@@ -1,6 +1,6 @@
 # RAG-PDF-Assistant
 
-A recruiter-ready **Document Intelligence Workbench** for asking grounded questions across PDF documents — built with a **FastAPI** backend, a custom **HTML / CSS / JS** three-pane research UI, **Hugging Face embeddings**, dual **ChromaDB / FAISS** vector engines, and **Groq** token streaming.
+A **Document Intelligence Workbench** for asking grounded questions across PDF documents — built with a **FastAPI** backend, a custom **HTML / CSS / JS** three-pane research UI, **Hugging Face embeddings**, dual **ChromaDB / FAISS** vector engines, and **Groq** token streaming.
 
 > Answers are strictly grounded in retrieved PDF passages and include **clickable inline citations (`[1]`, `[2]`)** linked to exact source pages and similarity scores.
 
@@ -62,8 +62,8 @@ A recruiter-ready **Document Intelligence Workbench** for asking grounded questi
 ### 1. Clone & Set Up Virtual Environment
 
 ```bash
-git clone https://github.com/Sudharsank05/pdf-retriever-rag.git
-cd pdf-retriever-rag
+git clone https://github.com/Sudharsank05/rag-pdf-assistant.git
+cd rag-pdf-assistant
 
 python3 -m venv .venv
 source .venv/bin/activate
