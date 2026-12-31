@@ -8,7 +8,7 @@ import time
 from typing import Iterator
 
 from dotenv import load_dotenv
-from groq import RateLimitError
+from groq import AuthenticationError, RateLimitError
 from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
@@ -229,6 +229,11 @@ def stream_chat_events(
             "total_ms": total_ms,
             "generation_ms": generation_ms,
             "retrieval_ms": retrieval_ms,
+        })
+    except AuthenticationError:
+        yield _ndjson({
+            "type": "error",
+            "message": "Groq rejected the API key. Check GROQ_API_KEY in your .env file, then restart the app.",
         })
     except RateLimitError:
         yield _ndjson({

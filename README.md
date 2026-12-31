@@ -47,7 +47,7 @@ A **Document Intelligence Workbench** for asking grounded questions across PDF d
 │   └── app.js                               # Auto-upload, streaming, citations
 ├── huggingface-cromadb-with-groq-llm.ipynb  # ChromaDB + Gradio notebook
 ├── huggingface-faiss-with-groq-llm.ipynb    # FAISS notebook
-├── pdfs/                                    # Sample/local PDFs
+├── pdfs/                                    # Put your own PDFs here for the notebooks (gitignored)
 ├── chroma_db/                               # Persisted ChromaDB index (gitignored)
 ├── faiss/                                   # Persisted FAISS index (gitignored)
 ├── Dockerfile                               # Ready for HF Spaces / cloud deploy
@@ -59,6 +59,8 @@ A **Document Intelligence Workbench** for asking grounded questions across PDF d
 
 ## Run Locally
 
+You need **Python 3.11–3.13** (on a Mac: Apple silicon with macOS 15 or newer), a free [Groq API key](https://console.groq.com/keys) and your own text-based PDFs. No documents or indexes are included.
+
 ### 1. Clone & Set Up Virtual Environment
 
 ```bash
@@ -66,7 +68,7 @@ git clone https://github.com/Sudharsank05/rag-pdf-assistant.git
 cd rag-pdf-assistant
 
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
@@ -74,7 +76,7 @@ python -m pip install -r requirements.txt
 ### 2. Configure API Keys
 
 ```bash
-cp .env.example .env
+cp .env.example .env             # Windows: copy .env.example .env
 ```
 
 Edit `.env` and add your Groq API key:
@@ -92,7 +94,13 @@ HUGGINGFACE_API_KEY=your_huggingface_api_key_here
 uvicorn backend.main:app --reload
 ```
 
-Open **`http://127.0.0.1:8000`** in your browser.
+Open **`http://127.0.0.1:8000`** in your browser, then:
+
+1. Drop your PDF into the left panel and wait for the "Indexed" message.
+2. Ask a question.
+3. Click a citation such as `[1]` to see the passage and page.
+
+The first upload takes longer because it downloads the embedding model (about 90 MB). Scanned PDFs need text recognition (OCR) first. Free Groq accounts have daily request limits.
 
 ## API Endpoints
 
@@ -119,6 +127,8 @@ Send an `X-Session-ID` header (16–64 letters, digits, `-` or `_`) with every r
 python -m pip install jupyter
 python -m jupyter lab
 ```
+
+Put a PDF in the `pdfs/` folder first. Each notebook uses the first PDF it finds there and saves an index that the web app then loads by default.
 
 - `huggingface-cromadb-with-groq-llm.ipynb` — ChromaDB RAG pipeline with an auto-indexing Gradio chat cell
 - `huggingface-faiss-with-groq-llm.ipynb` — Companion FAISS RAG pipeline
