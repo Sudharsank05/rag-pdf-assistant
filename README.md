@@ -4,6 +4,8 @@ A **Document Intelligence Workbench** for asking grounded questions across PDF d
 
 > Answers are strictly grounded in retrieved PDF passages and include **clickable inline citations (`[1]`, `[2]`)** linked to exact source pages and similarity scores.
 
+**This is a public demo.** Run it with your own PDFs using the steps in [Run Locally](#run-locally). Never commit private documents or API keys.
+
 ## Highlights
 
 - **Custom Editorial Workbench UI (`frontend/`):** Zero-build HTML5, CSS3, and vanilla ES6 JavaScript featuring warm archival light mode & precision dark mode.

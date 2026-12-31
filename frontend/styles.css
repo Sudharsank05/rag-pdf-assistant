@@ -1578,3 +1578,9 @@ input[type="range"] {
   .topbar { padding: 10px 12px; }
   .pill-latency { display: none; }
 }
+
+/* Keep both engine cards inside the sidebar, and scroll long document lists */
+.engine-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.engine-top { flex-wrap: wrap; }
+.kb-sources { max-height: 240px; overflow-y: auto; }
+.kb-sources li { flex-shrink: 0; }
