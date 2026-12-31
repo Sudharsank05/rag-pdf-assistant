@@ -25,6 +25,20 @@
 
   const $ = (id) => document.getElementById(id);
 
+  // Random ID for this tab, so the server keeps its uploads apart from other visitors'.
+  function loadSessionId() {
+    try {
+      const saved = sessionStorage.getItem("rag-session-id");
+      if (saved) return saved;
+    } catch { /* storage blocked: use an ID that lasts until reload */ }
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    try { sessionStorage.setItem("rag-session-id", id); } catch { /* ignore */ }
+    return id;
+  }
+
+  const sessionHeaders = { "X-Session-ID": loadSessionId() };
+
   const el = {
     shell: $("appShell"),
     backdrop: $("mobileBackdrop"),
@@ -132,7 +146,10 @@
     // Bold & italic
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     html = html.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
-    // Clickable citation badges like [1], [2]
+    // Clickable citation badges like [1], [2] or [1, 2]
+    html = html.replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})+)\]/g, (_, nums) =>
+      nums.split(",").map((n) => `[${n.trim()}]`).join("")
+    );
     html = html.replace(/\[(\d{1,2})\]/g, (_, num) => {
       return `<button type="button" class="cite-pill" data-cite="${num}" title="Inspect source ${num}">${num}</button>`;
     });
@@ -377,6 +394,14 @@
     }
   }
 
+  // Each answer keeps its own sources, so older citations still open the right passage.
+  const messageSources = new WeakMap();
+
+  function showMessageSources(node) {
+    const sources = messageSources.get(node);
+    if (sources && sources !== state.currentSources) renderSources(sources);
+  }
+
   function highlightSource(id) {
     openInspector();
     switchTab("sources");
@@ -413,7 +438,7 @@
 
   async function fetchStatus() {
     try {
-      const res = await fetch("/api/status");
+      const res = await fetch("/api/status", { headers: sessionHeaders });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
@@ -486,7 +511,7 @@
     form.append("chunk_overlap", String(state.chunkOverlap));
 
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: form });
+      const res = await fetch("/api/upload", { method: "POST", headers: sessionHeaders, body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
 
@@ -511,7 +536,7 @@
     try {
       const res = await fetch("/api/reset", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...sessionHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ engine: state.engine }),
       });
       const data = await res.json();
@@ -607,7 +632,7 @@
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...sessionHeaders, "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
           question: trimmed,
@@ -644,6 +669,7 @@
           if (evt.type === "sources") {
             retrievalMs = evt.retrieval_ms;
             renderSources(evt.sources);
+            messageSources.set(assistantNode, state.currentSources);
             if (evt.engine_status) {
               state.engines[evt.engine] = evt.engine_status;
               renderStatus();
@@ -681,6 +707,7 @@
         }
       });
       jumpBtn.addEventListener("click", () => {
+        showMessageSources(assistantNode);
         openInspector();
         switchTab("sources");
       });
@@ -828,6 +855,7 @@
     el.messagesInner.addEventListener("click", (e) => {
       const pill = e.target.closest(".cite-pill");
       if (pill && pill.dataset.cite) {
+        showMessageSources(pill.closest(".msg"));
         highlightSource(Number(pill.dataset.cite));
       }
     });

@@ -23,7 +23,7 @@ A **Document Intelligence Workbench** for asking grounded questions across PDF d
 | PDF Processing | `PyPDFLoader` (`pypdf`), `RecursiveCharacterTextSplitter` |
 | Embeddings | `sentence-transformers/all-MiniLM-L6-v2` (Hugging Face, lazy singleton) |
 | Vector Stores | ChromaDB & FAISS (switchable live) |
-| LLM | Groq (`openai/gpt-oss-20b`, `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) |
+| LLM | Groq (`openai/gpt-oss-20b`, `openai/gpt-oss-120b`) |
 | RAG Framework | LangChain |
 | Deployment | Docker (Hugging Face Spaces compatible) |
 
@@ -103,6 +103,8 @@ Open **`http://127.0.0.1:8000`** in your browser.
 | `POST` | `/api/upload` | Auto-index uploaded PDF(s) (`replace` or `append`) |
 | `POST` | `/api/chat` | NDJSON stream emitting `sources` → `token`* → `done` |
 | `POST` | `/api/reset` | Revert active engine back to its default saved index |
+
+Send an `X-Session-ID` header (16–64 letters, digits, `-` or `_`) with every request. Uploads require it, and each ID only sees its own documents. Use a long random value and keep it private. Uploaded documents stay in memory and are dropped after 2 idle hours, on restart, or when more than 50 visitors have uploads. Run a single server worker, because sessions aren't shared between processes.
 
 ## Deploy Free on Hugging Face Spaces
 

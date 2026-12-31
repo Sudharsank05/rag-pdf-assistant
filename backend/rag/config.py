@@ -11,8 +11,7 @@ DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 GROQ_MODELS = [
     {"id": "openai/gpt-oss-20b", "label": "GPT-OSS 20B (Groq)"},
-    {"id": "llama-3.1-8b-instant", "label": "Llama 3.1 8B Instant"},
-    {"id": "llama-3.3-70b-versatile", "label": "Llama 3.3 70B Versatile"},
+    {"id": "openai/gpt-oss-120b", "label": "GPT-OSS 120B (Groq)"},
 ]
 DEFAULT_GROQ_MODEL = GROQ_MODELS[0]["id"]
 
@@ -26,3 +25,7 @@ DEFAULT_TEMPERATURE = 0.2
 
 MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB per PDF
 MAX_FILES_PER_UPLOAD = 10
+
+# Uploaded documents live in memory, separately for each visitor.
+SESSION_TTL_SECONDS = 2 * 60 * 60  # Drop a visitor's documents after 2 idle hours
+MAX_SESSIONS = 50  # Beyond this, the longest-idle visitor's documents are dropped

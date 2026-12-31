@@ -1,15 +1,18 @@
 """Session-safe vector store manager for ChromaDB and FAISS.
 
-Uploaded PDFs are indexed into isolated session stores (unless appended), so the
-persisted default indexes in ./chroma_db and ./faiss are never overwritten.
+Uploaded PDFs are indexed into in-memory stores that belong to one visitor, so
+visitors never see each other's documents and the persisted default indexes in
+./chroma_db and ./faiss are never overwritten.
 """
 
 from pathlib import Path
 import sqlite3
 import threading
+import time
 import uuid
 from typing import Any
 
+import chromadb
 from langchain_chroma import Chroma
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
@@ -18,6 +21,8 @@ from backend.rag.config import (
     CHROMA_DIR,
     DEFAULT_TOP_K,
     FAISS_DIR,
+    MAX_SESSIONS,
+    SESSION_TTL_SECONDS,
     SUPPORTED_ENGINES,
 )
 from backend.rag.embeddings import get_embeddings
@@ -69,13 +74,47 @@ def _peek_faiss_metadata() -> tuple[list[str], int]:
     return [], -1
 
 
+def _search_unique(
+    store: Chroma | FAISS, query: str, k: int
+) -> list[tuple[Document, float]]:
+    """Return the k best distinct passages, even if a PDF was indexed more than once."""
+    fetch = k * 2
+    while True:
+        results = store.similarity_search_with_score(query, k=fetch)
+        unique: dict[tuple, tuple[Document, float]] = {}
+        for doc, score in results:
+            source = Path(str(doc.metadata.get("source_name") or doc.metadata.get("source"))).name
+            unique.setdefault((source, doc.metadata.get("page"), doc.page_content), (doc, score))
+        if len(unique) >= k or len(results) < fetch or fetch >= k * 32:
+            return list(unique.values())[:k]
+        fetch *= 2
+
+
+class _Session:
+    """One visitor's uploaded indexes. Hold `lock` while using `entries`."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.entries: dict[str, dict[str, Any]] = {}
+        self.last_used = time.monotonic()
+
+    def drop(self, engine: str) -> None:
+        with self.lock:
+            entry = self.entries.pop(engine, None)
+            if entry and engine == "chroma":
+                # In-memory Chroma collections stay allocated until deleted.
+                entry["store"].delete_collection()
+
+
 class VectorStoreManager:
-    """Thread-safe holder for default and uploaded-session vector stores."""
+    """Thread-safe holder for the default stores and each visitor's uploaded stores."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._defaults: dict[str, Chroma | FAISS | None] = {"chroma": None, "faiss": None}
-        self._sessions: dict[str, dict[str, Any] | None] = {"chroma": None, "faiss": None}
+        self._sessions: dict[str, _Session] = {}
+        # Created once here because Chroma's startup fails if several uploads trigger it together.
+        self._chroma_client = chromadb.EphemeralClient()
         self._default_meta: dict[str, dict[str, Any]] = {}
         self._refresh_default_meta()
 
@@ -144,116 +183,140 @@ class VectorStoreManager:
         }
         return store
 
-    def get_active_store(self, engine: str) -> tuple[Chroma | FAISS | None, str]:
-        """Return (active_store, mode_label) for the requested engine."""
-        key = _validate_engine(engine)
+    def _get_session(self, session_id: str | None, create: bool = False) -> _Session | None:
+        """Return the visitor's session, dropping expired and excess ones."""
+        now = time.monotonic()
         with self._lock:
-            session = self._sessions[key]
+            removed = [
+                self._sessions.pop(sid)
+                for sid, s in list(self._sessions.items())
+                if now - s.last_used > SESSION_TTL_SECONDS
+            ]
+            session = self._sessions.get(session_id) if session_id else None
+            if session is None and create and session_id:
+                while len(self._sessions) >= MAX_SESSIONS:
+                    oldest = min(self._sessions, key=lambda sid: self._sessions[sid].last_used)
+                    removed.append(self._sessions.pop(oldest))
+                session = self._sessions[session_id] = _Session()
             if session is not None:
-                return session["store"], "session"
-            store = self._load_default_unlocked(key)
-            return store, "default" if store is not None else "empty"
+                session.last_used = now
+        for old in removed:
+            for engine in SUPPORTED_ENGINES:
+                old.drop(engine)
+        return session
 
     def index_chunks(
         self,
         engine: str,
         chunks: list[Document],
         source_names: list[str],
+        session_id: str,
         replace: bool = True,
     ) -> dict[str, Any]:
-        """Index chunks into an isolated session store (replacing or appending)."""
+        """Index chunks into the visitor's own store (replacing or appending)."""
         key = _validate_engine(engine)
         if not chunks:
             raise ValueError("No text chunks were produced from the uploaded PDF(s).")
 
         emb = get_embeddings()
-        with self._lock:
-            session = self._sessions[key]
-
-            if replace or session is None:
+        session = self._get_session(session_id, create=True)
+        if session is None:
+            raise ValueError("A session ID is required to index documents.")
+        with session.lock:
+            entry = session.entries.get(key)
+            if replace or entry is None:
                 if key == "chroma":
                     store: Chroma | FAISS = Chroma.from_documents(
                         documents=chunks,
                         embedding=emb,
-                        collection_name=f"session_{uuid.uuid4().hex[:8]}",
+                        collection_name=f"session_{uuid.uuid4().hex}",
+                        client=self._chroma_client,
                     )
                 else:
                     store = FAISS.from_documents(chunks, emb)
-
-                # If appending when no session exists yet, start from a fresh clone of uploaded docs
-                # so the persisted default index on disk stays pristine.
-                self._sessions[key] = {
+                session.drop(key)
+                entry = session.entries[key] = {
                     "store": store,
                     "sources": sorted(set(source_names)),
                     "chunks": len(chunks),
                 }
-                mode = "session"
             else:
-                session["store"].add_documents(chunks)
-                session["sources"] = sorted(set(session["sources"]) | set(source_names))
-                session["chunks"] += len(chunks)
-                mode = "session"
+                entry["store"].add_documents(chunks)
+                entry["sources"] = sorted(set(entry["sources"]) | set(source_names))
+                entry["chunks"] += len(chunks)
 
-            current = self._sessions[key]
             return {
                 "engine": key,
-                "mode": mode,
+                "mode": "session",
                 "added_chunks": len(chunks),
-                "total_chunks": current["chunks"],
-                "sources": list(current["sources"]),
+                "total_chunks": entry["chunks"],
+                "sources": list(entry["sources"]),
             }
 
-    def reset_engine(self, engine: str) -> dict[str, Any]:
-        """Drop the uploaded session store and revert to the default saved index."""
+    def reset_engine(self, engine: str, session_id: str | None = None) -> dict[str, Any]:
+        """Drop the visitor's uploaded store and revert to the default saved index."""
         key = _validate_engine(engine)
-        with self._lock:
-            self._sessions[key] = None
-        return self.get_engine_status(key)
+        session = self._get_session(session_id)
+        if session is not None:
+            session.drop(key)
+        return self.get_engine_status(key, session_id)
 
-    def get_engine_status(self, engine: str) -> dict[str, Any]:
+    def get_engine_status(self, engine: str, session_id: str | None = None) -> dict[str, Any]:
         """Return lightweight status metadata for an engine without forcing model load."""
         key = _validate_engine(engine)
-        with self._lock:
-            session = self._sessions[key]
-            default_meta = self._default_meta[key]
-            if session is not None:
-                return {
-                    "engine": key,
-                    "label": "ChromaDB" if key == "chroma" else "FAISS",
-                    "mode": "session",
-                    "ready": True,
-                    "has_default": default_meta["exists"],
-                    "sources": list(session["sources"]),
-                    "chunks": int(session["chunks"]),
-                    "index_path": "in-memory session",
-                }
-            return {
-                "engine": key,
-                "label": "ChromaDB" if key == "chroma" else "FAISS",
-                "mode": "default" if default_meta["exists"] else "empty",
-                "ready": bool(default_meta["exists"]),
-                "has_default": bool(default_meta["exists"]),
-                "sources": list(default_meta["sources"]),
-                "chunks": int(default_meta["chunks"]),
-                "index_path": f"./{'chroma_db' if key == 'chroma' else 'faiss'}",
-            }
+        default_meta = self._default_meta[key]
+        status = {
+            "engine": key,
+            "label": "ChromaDB" if key == "chroma" else "FAISS",
+            "mode": "default" if default_meta["exists"] else "empty",
+            "ready": bool(default_meta["exists"]),
+            "has_default": bool(default_meta["exists"]),
+            "sources": list(default_meta["sources"]),
+            "chunks": int(default_meta["chunks"]),
+            "index_path": f"./{'chroma_db' if key == 'chroma' else 'faiss'}",
+        }
+        session = self._get_session(session_id)
+        if session is not None:
+            with session.lock:
+                entry = session.entries.get(key)
+                if entry is not None:
+                    status.update(
+                        mode="session",
+                        ready=True,
+                        sources=list(entry["sources"]),
+                        chunks=int(entry["chunks"]),
+                        index_path="in-memory session",
+                    )
+        return status
 
-    def get_all_status(self) -> dict[str, dict[str, Any]]:
+    def get_all_status(self, session_id: str | None = None) -> dict[str, dict[str, Any]]:
         return {
-            "chroma": self.get_engine_status("chroma"),
-            "faiss": self.get_engine_status("faiss"),
+            "chroma": self.get_engine_status("chroma", session_id),
+            "faiss": self.get_engine_status("faiss", session_id),
         }
 
     def retrieve(
-        self, engine: str, query: str, k: int = DEFAULT_TOP_K
+        self,
+        engine: str,
+        query: str,
+        k: int = DEFAULT_TOP_K,
+        session_id: str | None = None,
     ) -> tuple[list[tuple[Document, float]], str]:
-        store, mode = self.get_active_store(engine)
+        key = _validate_engine(engine)
+        session = self._get_session(session_id)
+        if session is not None:
+            with session.lock:
+                entry = session.entries.get(key)
+                if entry is not None:
+                    return _search_unique(entry["store"], query, int(k)), "session"
+
+        with self._lock:
+            store = self._load_default_unlocked(key)
         if store is None:
             raise FileNotFoundError(
-                f"No {engine.upper()} index is loaded yet. Upload a PDF to start chatting."
+                f"No {key.upper()} index is loaded yet. Upload a PDF to start chatting."
             )
-        results = store.similarity_search_with_score(query, k=int(k))
-        return results, mode
+        return _search_unique(store, query, int(k)), "default"
 
 
 store_manager = VectorStoreManager()

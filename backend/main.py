@@ -3,10 +3,11 @@
 import os
 from pathlib import Path
 import tempfile
-from typing import Literal
+from typing import Annotated, Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -26,7 +27,7 @@ from backend.rag.config import (
     MAX_UPLOAD_SIZE_BYTES,
     PROJECT_ROOT,
 )
-from backend.rag.loaders import load_and_split_pdfs
+from backend.rag.loaders import PdfReadError, load_and_split_pdfs
 from backend.rag.vectorstore import store_manager
 
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
@@ -36,6 +37,10 @@ app = FastAPI(
     description="Document Intelligence Workbench powered by Hugging Face, ChromaDB/FAISS, and Groq.",
     version="1.0.0",
 )
+
+
+# Random ID made by each browser tab. It keeps one visitor's uploads apart from another's.
+SessionId = Annotated[str | None, Header(alias="X-Session-ID", pattern=r"^[A-Za-z0-9_-]{16,64}$")]
 
 
 class ChatRequest(BaseModel):
@@ -59,7 +64,7 @@ def health_check() -> dict:
 
 
 @app.get("/api/status")
-def get_status() -> dict:
+def get_status(session_id: SessionId = None) -> dict:
     return {
         "embedding_model": DEFAULT_EMBEDDING_MODEL,
         "models": GROQ_MODELS,
@@ -72,7 +77,7 @@ def get_status() -> dict:
             "chunk_overlap": DEFAULT_CHUNK_OVERLAP,
             "temperature": DEFAULT_TEMPERATURE,
         },
-        "engines": store_manager.get_all_status(),
+        "engines": store_manager.get_all_status(session_id),
     }
 
 
@@ -83,7 +88,10 @@ async def upload_pdfs(
     replace: bool = Form(True),
     chunk_size: int = Form(DEFAULT_CHUNK_SIZE),
     chunk_overlap: int = Form(DEFAULT_CHUNK_OVERLAP),
+    session_id: SessionId = None,
 ) -> dict:
+    if not session_id:
+        raise HTTPException(status_code=400, detail="The X-Session-ID header is required to upload.")
     if not files:
         raise HTTPException(status_code=400, detail="No PDF files were uploaded.")
     if len(files) > MAX_FILES_PER_UPLOAD:
@@ -125,12 +133,15 @@ async def upload_pdfs(
                 dest.write_bytes(content)
                 temp_entries.append((dest, filename))
 
-            chunks, source_names, total_pages = load_and_split_pdfs(
+            chunks, source_names, total_pages = await run_in_threadpool(
+                load_and_split_pdfs,
                 temp_entries,
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
             )
-            result = store_manager.index_chunks(
+            result = await run_in_threadpool(
+                store_manager.index_chunks,
+                session_id=session_id,
                 engine=engine,
                 chunks=chunks,
                 source_names=source_names,
@@ -138,27 +149,31 @@ async def upload_pdfs(
             )
             result["total_pages"] = total_pages
             result["uploaded_files"] = source_names
-            result["engines"] = store_manager.get_all_status()
+            result["engines"] = await run_in_threadpool(
+                store_manager.get_all_status, session_id
+            )
             return result
     except HTTPException:
         raise
+    except PdfReadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.post("/api/reset")
-def reset_index(payload: ResetRequest) -> dict:
-    updated = store_manager.reset_engine(payload.engine)
+def reset_index(payload: ResetRequest, session_id: SessionId = None) -> dict:
+    updated = store_manager.reset_engine(payload.engine, session_id)
     return {
         "status": "reset",
         "engine": payload.engine,
         "engine_status": updated,
-        "engines": store_manager.get_all_status(),
+        "engines": store_manager.get_all_status(session_id),
     }
 
 
 @app.post("/api/chat")
-def chat(payload: ChatRequest) -> StreamingResponse:
+def chat(payload: ChatRequest, session_id: SessionId = None) -> StreamingResponse:
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
@@ -173,6 +188,7 @@ def chat(payload: ChatRequest) -> StreamingResponse:
             model_name=model_name,
             top_k=payload.top_k,
             temperature=payload.temperature,
+            session_id=session_id,
         ),
         media_type="application/x-ndjson",
         headers={

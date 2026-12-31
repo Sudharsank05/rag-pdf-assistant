@@ -81,7 +81,7 @@
               </svg>
             </div>
             <p class="dropzone-title">Drop PDF(s) or <span>browse</span></p>
-            <p class="dropzone-sub">Up to 25 MB each · Parsed &amp; embedded instantly</p>
+            <p class="dropzone-sub">Up to 25 MB each · Indexed automatically</p>
             <div class="upload-progress" id="uploadProgress" hidden>
               <div class="progress-bar"></div>
             </div>
@@ -210,35 +210,35 @@
         <div class="messages-inner" id="messagesInner">
           <!-- Editorial Empty State -->
           <section class="empty-state" id="emptyState">
-            <p class="eyebrow">Grounded Retrieval · Inline Citations</p>
-            <h1 class="display-title">Interrogate any document,<br />with proof for every line.</h1>
+            <p class="eyebrow">Answers with page citations</p>
+            <h1 class="display-title">Ask your PDFs.<br />See the source page.</h1>
             <p class="display-sub">
-              Drop a PDF into the left rail or click the attach icon below to auto-index it.
-              Answers are constrained strictly to retrieved passages and linked to their exact source page.
+              Add a PDF on the left or with the attach icon below, then ask a question.
+              Click a citation to check the passage and page behind an answer.
             </p>
 
-            <div class="pipeline-strip" aria-label="RAG Architecture">
+            <div class="pipeline-strip" aria-label="How it works">
               <div class="pipe-step">
                 <span class="pipe-num">01</span>
                 <div>
-                  <strong>Parse &amp; Chunk</strong>
-                  <span>PyPDFLoader + recursive splitter</span>
+                  <strong>Upload</strong>
+                  <span>Add your PDFs</span>
                 </div>
               </div>
               <span class="pipe-arrow" aria-hidden="true">→</span>
               <div class="pipe-step">
                 <span class="pipe-num">02</span>
                 <div>
-                  <strong>Embed &amp; Index</strong>
-                  <span>all-MiniLM-L6-v2 · Chroma / FAISS</span>
+                  <strong>Ask</strong>
+                  <span>Use plain language</span>
                 </div>
               </div>
               <span class="pipe-arrow" aria-hidden="true">→</span>
               <div class="pipe-step">
                 <span class="pipe-num">03</span>
                 <div>
-                  <strong>Cite &amp; Stream</strong>
-                  <span>Groq LLM with clickable [1] refs</span>
+                  <strong>Check</strong>
+                  <span>Open the source</span>
                 </div>
               </div>
             </div>
